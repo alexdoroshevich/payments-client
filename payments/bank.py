@@ -1,19 +1,28 @@
-"""A stand-in for the bank: it is down for the first few requests, then it accepts."""
+"""A stand-in for the bank. It drops a request that repeats an earlier idempotency key."""
 
 
 class BankDown(Exception):
-    pass
+    """No request reached the bank."""
+
+
+class BankSlow(Exception):
+    """The bank did not answer in time."""
 
 
 class Bank:
-    def __init__(self, fails=0):
-        self.fails = fails
-        self.requests = 0
-        self.paid = {}
+    def __init__(self, fails=0, slow=0):
+        self.fails, self.slow = fails, slow  # the first requests it misses, then those it answers too late
+        self.seen = set()
+        self.statement = []  # (order, cents), one line for each time money was taken
 
-    def charge(self, payment_id, cents):
-        self.requests += 1
-        if self.requests <= self.fails:
-            raise BankDown("the bank is not answering")
-        self.paid.setdefault(payment_id, cents)  # the same payment is never charged twice
+    def post(self, request):
+        if self.fails:
+            self.fails -= 1
+            raise BankDown
+        if request["key"] not in self.seen:
+            self.seen.add(request["key"])
+            self.statement.append((request["order"], request["cents"]))
+        if self.slow:
+            self.slow -= 1
+            raise BankSlow
         return "accepted"
